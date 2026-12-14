@@ -1,12 +1,14 @@
 # Grabadora Windows
 
+**[Descargar el instalador de Grabadora Windows 0.1.1 para Windows 11 x64](https://github.com/foluis/GrabadoraWindows/releases/download/v0.1.1/GrabadoraWindows-Setup-0.1.1-x64.exe)**
+
 Aplicación de escritorio para grabar reuniones bajo demanda. Captura al mismo tiempo un micrófono y el audio que Windows reproduce en la salida seleccionada, y guarda una sola mezcla en el equipo. La interfaz usa Windows Forms y Blazor Hybrid sobre .NET 10. El motor `captura-dotnet` usa WASAPI mediante NAudio.
 
 ## App de escritorio
 
 ### Instalar o actualizar
 
-En Windows 11 x64, ejecuta `dist\GrabadoraWindows-Setup-0.1.1-x64.exe` y abre **Grabadora Windows** desde **Start**. El asistente instala la app para la cuenta de Windows que lo ejecuta e incluye .NET y el instalador offline x64 de WebView2, que se usa si falta el runtime.
+Ejecuta el archivo descargado `GrabadoraWindows-Setup-0.1.1-x64.exe` y abre **Grabadora Windows** desde **Start**. El asistente instala la app para la cuenta de Windows que lo ejecuta e incluye .NET y el instalador offline x64 de WebView2, que se usa si falta el runtime.
 
 Para actualizar, cierra la grabadora y ejecuta el instalador nuevo con la misma cuenta de Windows. El asistente propone la carpeta de instalación anterior. La configuración y las grabaciones se guardan fuera de esa carpeta.
 
