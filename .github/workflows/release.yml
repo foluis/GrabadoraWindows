@@ -1,0 +1,74 @@
+name: Instalador de Grabadora Windows
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installer:
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Instalar Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Generar y comprobar el instalador
+        run: |
+          $version = '0.0.0'
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          ./installer/Build-Installer.ps1 -Version $version
+          $installer = Get-Item 'dist/GrabadoraWindows-Setup-x64.exe'
+          $hash = (Get-FileHash $installer.FullName).Hash
+          $original = Get-FileHash "dist/GrabadoraWindows-Setup-$version-x64.exe"
+          if ($hash -ne $original.Hash -or $installer.VersionInfo.ProductVersion.Trim() -ne $version) {
+            throw 'La versión o el SHA-256 del instalador no coincide.'
+          }
+          "Instalador $version · SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Publicar en GitHub Releases
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.Substring(1)
+          $file = 'dist/GrabadoraWindows-Setup-x64.exe'
+          $hash = (Get-FileHash $file).Hash
+          $notes = "Descarga GrabadoraWindows-Setup-x64.exe para Windows 11 x64. Incluye .NET y el instalador offline de WebView2.`n`nSHA-256 · $hash"
+
+          $draft = gh release view $tag --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --verify-tag --draft --title "Grabadora Windows $version" --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el borrador.' }
+          } elseif ($draft -ne 'true') {
+            Write-Host "El release $tag ya está publicado."
+            exit 0
+          }
+
+          gh release upload $tag $file --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la carga del instalador.' }
+          $digest = gh release view $tag --json assets --jq '.assets[] | select(.name == "GrabadoraWindows-Setup-x64.exe") | .digest'
+          if ($LASTEXITCODE -ne 0 -or $digest -ne "sha256:$hash") {
+            throw 'El SHA-256 publicado en GitHub no coincide.'
+          }
+          gh release edit $tag --notes $notes --draft=false --latest

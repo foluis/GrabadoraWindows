@@ -68,4 +68,17 @@ Con el SDK de .NET 10 e Inno Setup, ejecuta el siguiente comando en PowerShell d
 
 El script genera `dist\GrabadoraWindows-Setup-<versión>-x64.exe` y una copia idéntica con el nombre fijo `dist\GrabadoraWindows-Setup-x64.exe`. Descarga el instalador offline de WebView2 al construir el paquete y reutiliza la copia local en compilaciones posteriores.
 
-Para publicar una nueva versión, indica su número con `-Version` al ejecutar el script. Adjunta `GrabadoraWindows-Setup-x64.exe` al release de GitHub antes de marcarlo como **Latest**. El enlace de descarga de este README busca ese nombre exacto en el release marcado como **Latest**.
+Para elegir la versión local, pasa el número al script con `-Version`.
+
+## Publicar una versión en GitHub
+
+Desde el commit que quieras publicar, crea un tag nuevo con el formato `vX.Y.Z` y súbelo a GitHub. Sustituye `v0.1.2` por la versión que corresponda.
+
+```powershell
+git tag v0.1.2
+git push origin v0.1.2
+```
+
+El [workflow del instalador](https://github.com/foluis/GrabadoraWindows/actions/workflows/release.yml) compila el código del tag con la versión indicada, sube `GrabadoraWindows-Setup-x64.exe` a un borrador y verifica su SHA-256. Después publica el release como **Latest**. El enlace de descarga al inicio del README apunta a ese archivo.
+
+Para probar la compilación sin publicar, abre **Actions → Instalador de Grabadora Windows → Run workflow**. La prueba usa la versión `0.0.0` y muestra el SHA-256 en el resumen de la ejecución.
