@@ -1,6 +1,6 @@
 # Grabadora Windows
 
-**[Descargar el instalador de Grabadora Windows 0.1.1 para Windows 11 x64](https://github.com/foluis/GrabadoraWindows/releases/download/v0.1.1/GrabadoraWindows-Setup-0.1.1-x64.exe)**
+**[Descargar la última versión de Grabadora Windows para Windows 11 x64](https://github.com/foluis/GrabadoraWindows/releases/latest/download/GrabadoraWindows-Setup-x64.exe)**
 
 Aplicación de escritorio para grabar reuniones bajo demanda. Captura al mismo tiempo un micrófono y el audio que Windows reproduce en la salida seleccionada, y guarda una sola mezcla en el equipo. La interfaz usa Windows Forms y Blazor Hybrid sobre .NET 10. El motor `captura-dotnet` usa WASAPI mediante NAudio.
 
@@ -8,7 +8,7 @@ Aplicación de escritorio para grabar reuniones bajo demanda. Captura al mismo t
 
 ### Instalar o actualizar
 
-Ejecuta el archivo descargado `GrabadoraWindows-Setup-0.1.1-x64.exe` y abre **Grabadora Windows** desde **Start**. El asistente instala la app para la cuenta de Windows que lo ejecuta e incluye .NET y el instalador offline x64 de WebView2, que se usa si falta el runtime.
+Ejecuta el archivo descargado `GrabadoraWindows-Setup-x64.exe` y abre **Grabadora Windows** desde **Start**. El asistente instala la app para la cuenta de Windows que lo ejecuta e incluye .NET y el instalador offline x64 de WebView2, que se usa si falta el runtime.
 
 Para actualizar, cierra la grabadora y ejecuta el instalador nuevo con la misma cuenta de Windows. El asistente propone la carpeta de instalación anterior. La configuración y las grabaciones se guardan fuera de esa carpeta.
 
@@ -66,4 +66,6 @@ Con el SDK de .NET 10 e Inno Setup, ejecuta el siguiente comando en PowerShell d
 .\installer\Build-Installer.ps1
 ```
 
-El resultado queda en `dist\GrabadoraWindows-Setup-0.1.1-x64.exe`. El script descarga el instalador offline de WebView2 al construir el paquete y reutiliza la copia local en compilaciones posteriores.
+El script genera `dist\GrabadoraWindows-Setup-<versión>-x64.exe` y una copia idéntica con el nombre fijo `dist\GrabadoraWindows-Setup-x64.exe`. Descarga el instalador offline de WebView2 al construir el paquete y reutiliza la copia local en compilaciones posteriores.
+
+Para publicar una nueva versión, indica su número con `-Version` al ejecutar el script. Adjunta `GrabadoraWindows-Setup-x64.exe` al release de GitHub antes de marcarlo como **Latest**. El enlace de descarga de este README busca ese nombre exacto en el release marcado como **Latest**.

@@ -67,6 +67,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Falló la generación del instalador con Inno Setup.' }
 
     $installer = Join-Path $outputDirectory "GrabadoraWindows-Setup-$Version-x64.exe"
+    $releaseInstaller = Join-Path $outputDirectory 'GrabadoraWindows-Setup-x64.exe'
+    Copy-Item -LiteralPath $installer -Destination $releaseInstaller -Force
     Get-Item -LiteralPath $installer
     Get-FileHash -LiteralPath $installer -Algorithm SHA256
 } finally {
