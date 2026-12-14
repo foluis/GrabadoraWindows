@@ -1,0 +1,75 @@
+<main class="recorder">
+    <header class="banner">
+        <div>
+            <h1>Grabadora Windows</h1>
+            <p>Micrófono y audio del sistema</p>
+        </div>
+        <span class="status @state.ToString().ToLowerInvariant()" role="status"><span class="status-dot"></span>@Status</span>
+    </header>
+
+    <section class="panel" aria-labelledby="devices-title">
+        <div class="panel-heading">
+            <h2 id="devices-title">Dispositivos de audio</h2>
+            <button type="button" class="plain" @onclick="LoadDevices" disabled="@IsBusy">Actualizar</button>
+        </div>
+        <div class="devices">
+            <div class="field">
+                <label for="microphone">Micrófono</label>
+                <select id="microphone" @bind="microphoneId" disabled="@(IsBusy || microphones.Count == 0)">
+                    @if (microphones.Count == 0)
+                    {
+                        <option value="">Sin micrófonos disponibles</option>
+                    }
+                    @foreach (var device in microphones)
+                    {
+                        <option @key="device.Id" value="@device.Id">@device.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label for="output">Salida de audio</label>
+                <select id="output" @bind="outputId" disabled="@(IsBusy || outputs.Count == 0)">
+                    @if (outputs.Count == 0)
+                    {
+                        <option value="">Sin salidas disponibles</option>
+                    }
+                    @foreach (var device in outputs)
+                    {
+                        <option @key="device.Id" value="@device.Id">@device.Name</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="actions">
+            <button type="button" class="primary" @onclick="StartAsync" disabled="@(!CanStart)">
+                <span aria-hidden="true" class="record-mark"></span>Grabar
+            </button>
+            <button type="button" class="stop" @onclick="StopAsync" disabled="@(state != RecordingState.Recording)">
+                <span aria-hidden="true" class="stop-mark"></span>Detener
+            </button>
+        </div>
+    </section>
+
+    @if (mixPath is not null)
+    {
+        <section class="panel result" aria-labelledby="result-title">
+            <div>
+                <h2 id="result-title">Grabación guardada</h2>
+                <p>@Path.GetFileName(mixPath) <span aria-hidden="true">·</span> @duration.ToString(@"hh\:mm\:ss")</p>
+            </div>
+            <div class="result-actions">
+                <button type="button" class="secondary" @onclick="OpenMix">Abrir audio</button>
+                <button type="button" class="secondary" @onclick="OpenFolder">Abrir carpeta</button>
+            </div>
+        </section>
+    }
+
+    @if (message is not null)
+    {
+        <p class="notice" role="status">@message</p>
+    }
+    @if (error is not null)
+    {
+        <p class="notice error" role="alert">@error</p>
+    }
+</main>
