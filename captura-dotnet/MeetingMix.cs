@@ -31,19 +31,11 @@ internal static class MeetingMix
             else
                 WaveFileWriter.CreateWaveFile16(temporaryPath, mixer);
 
-            var candidate = mixPath;
-            for (var suffix = 2; ; suffix++)
-            {
-                try
-                {
-                    File.Move(temporaryPath, candidate);
-                    return candidate;
-                }
-                catch (IOException) when (uniqueName && File.Exists(candidate))
-                {
-                    candidate = $"{Path.ChangeExtension(mixPath, null)}_{suffix}{extension}";
-                }
-            }
+            if (uniqueName)
+                return RecordingName.MoveUnique(temporaryPath, mixPath);
+
+            File.Move(temporaryPath, mixPath);
+            return mixPath;
         }
         finally
         {

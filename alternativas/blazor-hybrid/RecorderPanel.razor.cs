@@ -15,7 +15,6 @@ public partial class RecorderPanel
     private string? mixPath;
     private string? message;
     private string? error;
-    private TimeSpan duration;
     private RecordingState state;
 
     private bool IsBusy => state is RecordingState.Recording or RecordingState.Saving;
@@ -65,7 +64,6 @@ public partial class RecorderPanel
         try
         {
             var result = await Session.Start(microphoneId, outputId);
-            duration = result.Duration;
             mixPath = result.MixPath;
 
             if (result.MixError is { } mixError)
@@ -94,23 +92,18 @@ public partial class RecorderPanel
         await Session.StopAsync();
     }
 
-    private void OpenMix() => OpenSavedLocation(folder: false);
-
-    private void OpenFolder() => OpenSavedLocation(folder: true);
-
-    private void OpenSavedLocation(bool folder)
+    private void OpenFolder()
     {
         if (mixPath is null)
             return;
 
         error = null;
-        var path = folder ? Path.GetDirectoryName(mixPath)! : mixPath;
-        var target = folder ? "la carpeta" : "el archivo";
+        var path = Path.GetDirectoryName(mixPath);
         try
         {
-            if (!(folder ? Directory.Exists(path) : File.Exists(path)))
+            if (!Directory.Exists(path))
             {
-                error = $"Ya no se encuentra {target} en su ubicación original.";
+                error = "Ya no se encuentra la carpeta en su ubicación original.";
                 return;
             }
 
@@ -118,7 +111,7 @@ public partial class RecorderPanel
         }
         catch (Exception exception)
         {
-            error = $"Windows no pudo abrir {target}. {exception.Message}";
+            error = $"Windows no pudo abrir la carpeta. {exception.Message}";
         }
     }
 

@@ -50,18 +50,32 @@
         </div>
     </section>
 
-    @if (mixPath is not null)
+    @if (IsBusy)
     {
-        <section class="panel result" aria-labelledby="result-title">
-            <div>
-                <h2 id="result-title">Grabación guardada</h2>
-                <p>@Path.GetFileName(mixPath) <span aria-hidden="true">·</span> @duration.ToString(@"hh\:mm\:ss")</p>
+        <section class="panel result" aria-labelledby="name-label">
+            <label id="name-label" for="recording-name">Nombre de la grabación</label>
+            <div class="filename">
+                <input id="recording-name" type="text" autocomplete="off" spellcheck="false"
+                       @bind="Session.Name.Text" @bind:event="oninput" placeholder="@Session.Name.DefaultName"
+                       disabled="@(state == RecordingState.Saving)" />
+                <span>@Session.Extension</span>
             </div>
-            <div class="result-actions">
-                <button type="button" class="secondary" @onclick="OpenMix">Abrir audio</button>
-                <button type="button" class="secondary" @onclick="OpenFolder">Abrir carpeta</button>
-            </div>
+            @if (Session.Name.ValidationError is { } validation)
+            {
+                <p class="notice error" role="alert">@validation</p>
+            }
         </section>
+    }
+    else if (mixPath is not null)
+    {
+        <section class="panel saved-file" aria-label="Grabación guardada">
+            <p role="status">@Path.GetFileName(mixPath)</p>
+            <button type="button" class="secondary" @onclick="OpenFolder">Abrir carpeta</button>
+        </section>
+        @if (Session.NameWarning is { } warning)
+        {
+            <p class="notice" role="status">@warning</p>
+        }
     }
 
     @if (message is not null)

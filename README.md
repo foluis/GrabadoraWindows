@@ -14,11 +14,14 @@ Para actualizar, cierra la grabadora y ejecuta el instalador nuevo con la misma 
 
 El 14 de diciembre de 2026 se confirmó la instalación en un segundo PC. En esa prueba se generó y reprodujo el archivo `reunion_2026-12-14_10-03-34-946.flac`.
 
-### Grabar y abrir el audio
+### Grabar y elegir el nombre del archivo
 
 1. Elige el micrófono y la salida por la que escuchas la reunión.
-2. Pulsa **Grabar** y luego **Detener** cuando termines. La app guarda un solo archivo con ambas fuentes. El nombre incluye la fecha y hora de inicio.
-3. Pulsa **Abrir audio** para abrir el archivo en el reproductor asociado en Windows, o **Abrir carpeta** para ver su ubicación en File Explorer.
+2. Pulsa **Grabar**. El campo **Nombre de la grabación** muestra un nombre basado en la fecha y hora de inicio, por ejemplo `Grabacion_2026-12-14_14-30`.
+3. Mientras grabas, puedes reemplazar el nombre completo. La app añade la extensión `.flac` o `.wav` según tu configuración.
+4. Pulsa **Detener**. La app guarda la mezcla y muestra el nombre final del archivo. Pulsa **Abrir carpeta** para localizarlo en File Explorer.
+
+Si dejas el campo vacío o el nombre contiene caracteres inválidos, la app usa el nombre predeterminado. Si el nombre ya existe, agrega un sufijo como `_2` o `_3` para conservar las grabaciones anteriores.
 
 En **Archivo → Configuración**, elige **FLAC (sin pérdida)** o **WAV**. FLAC es el formato predeterminado y usa el codificador local de Windows. Escribe una ruta completa o usa **Examinar** para cambiar la carpeta inicial `C:\Temp\Gravaciones`. Los cambios se aplican a las grabaciones nuevas y se conservan al cerrar la app.
 
