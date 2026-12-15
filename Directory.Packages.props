@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.WindowsForms" Version="10.0.130" />
+    <PackageVersion Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageVersion Include="NAudio" Version="3.3.0" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,8 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.2.1"
 #endif
+#define VideoPackage "ffmpeg-8.1.1-essentials_build"
+#define VideoHash "23ad8969fbe701d44e6e7e2b97c5fae4a71224fc33a2560a9034e5110d029d15"
 
 [Setup]
 AppId={{6C438B2B-28D6-45EE-9920-59E0F04BBEEB}
@@ -19,6 +21,7 @@ UninstallDisplayIcon={app}\Grabadora.BlazorHybrid.exe
 OutputDir={#InstallerOutput}
 OutputBaseFilename=GrabadoraWindows-Setup-{#AppVersion}-x64
 Compression=lzma2
+ArchiveExtraction=enhanced/nopassword
 SolidCompression=no
 WizardStyle=modern
 SetupLogging=yes
@@ -26,9 +29,16 @@ SetupLogging=yes
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
+[Tasks]
+Name: "video"; Description: "Instalar FFmpeg 8.1.1 para grabar video (descarga de 34 MB)"; GroupDescription: "Grabación de pantalla"
+
 [Files]
 Source: "{#PublishDirectory}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#WebView2Installer}"; DestName: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression
+Source: "{tmp}\{#VideoPackage}\bin\ffmpeg.exe"; DestDir: "{app}\ffmpeg"; ExternalSize: 101457920; Hash: "228d7a8556258de907fdb55f36850078ebc7680b84ec30d84ea02e99bec1d1eb"; Flags: external ignoreversion; Tasks: video
+Source: "{tmp}\{#VideoPackage}\LICENSE"; DestDir: "{app}\ffmpeg"; ExternalSize: 35147; Flags: external ignoreversion; Tasks: video
+Source: "{tmp}\{#VideoPackage}\README.txt"; DestDir: "{app}\ffmpeg"; ExternalSize: 41429; Flags: external ignoreversion; Tasks: video
+Source: "Avisos-FFmpeg.txt"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion; Tasks: video
 
 [Icons]
 Name: "{autoprograms}\Grabadora Windows"; Filename: "{app}\Grabadora.BlazorHybrid.exe"; WorkingDir: "{app}"
@@ -40,6 +50,45 @@ Filename: "{app}\Grabadora.BlazorHybrid.exe"; WorkingDir: "{app}"; Description: 
 const
   WebView2Client = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   WebView2File = 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe';
+  VideoArchive = '{#VideoPackage}.7z';
+  VideoUrl = 'https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/' + VideoArchive;
+var
+  VideoPage: TDownloadWizardPage;
+
+procedure InitializeWizard;
+begin
+  VideoPage := CreateDownloadPage('Preparando la grabación de pantalla',
+    'Descargando y verificando FFmpeg desde GitHub (GyanD/codexffmpeg).', nil);
+  VideoPage.ShowBaseNameInsteadOfUrl := True;
+end;
+
+procedure PrepareVideo;
+var
+  LocalArchive, Archive: String;
+begin
+  LocalArchive := ExpandConstant('{src}\') + VideoArchive;
+  Archive := ExpandConstant('{tmp}\') + VideoArchive;
+  VideoPage.Show;
+  try
+    if FileExists(LocalArchive) then
+    begin
+      if not CopyFile(LocalArchive, Archive, False) then
+        RaiseException('No se pudo copiar el paquete local de FFmpeg.');
+      if CompareText(GetSHA256OfFile(Archive), '{#VideoHash}') <> 0 then
+        RaiseException('El SHA-256 del paquete local de FFmpeg no coincide.');
+    end
+    else
+    begin
+      VideoPage.Clear;
+      VideoPage.Add(VideoUrl, VideoArchive, '{#VideoHash}');
+      VideoPage.Download;
+    end;
+    VideoPage.SetText('Extrayendo FFmpeg...', '');
+    ExtractArchive(Archive, ExpandConstant('{tmp}'), '', True, nil);
+  finally
+    VideoPage.Hide;
+  end;
+end;
 
 function HasRuntimeVersion(RootKey: Integer): Boolean;
 var
@@ -59,6 +108,16 @@ var
   ExitCode: Integer;
 begin
   Result := '';
+  if WizardIsTaskSelected('video') then
+  begin
+    try
+      PrepareVideo;
+    except
+      Result := 'No se pudo preparar FFmpeg. ' + GetExceptionMessage + #13#10 +
+        'Revisa la conexión o vuelve atrás y desmarca FFmpeg para instalar solo audio.';
+      Exit;
+    end;
+  end;
   if WebView2Installed then
   begin
     Log('WebView2 Runtime detected. Offline installer not needed.');

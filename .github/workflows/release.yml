@@ -54,7 +54,15 @@ jobs:
           $version = $tag.Substring(1)
           $file = 'dist/GrabadoraWindows-Setup-x64.exe'
           $hash = (Get-FileHash $file).Hash
-          $notes = "Descarga GrabadoraWindows-Setup-x64.exe para Windows 11 x64. Incluye .NET y el instalador offline de WebView2.`n`nSHA-256 · $hash"
+          $repoUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $notes = "**[Descargar Grabadora Windows $version para Windows 11 x64]($repoUrl/releases/download/$tag/GrabadoraWindows-Setup-x64.exe)**"
+          $changes = ".github/releases/$tag.md"
+          if (Test-Path -LiteralPath $changes) {
+            $notes += "`n`n" + (Get-Content -LiteralPath $changes -Raw -Encoding utf8).Trim()
+          }
+          $notes += "`n`n[Cómo instalar y grabar]($repoUrl#readme) · [Sugerir una mejora]($repoUrl/issues/new?template=mejora.yml) · [Reportar un error]($repoUrl/issues/new?template=error.yml)"
+          $notes += "`n`nLos reportes son públicos. Usa ejemplos de prueba y evita compartir grabaciones o datos personales."
+          $notes += "`n`nSHA-256 · $hash"
 
           $draft = gh release view $tag --json isDraft --jq .isDraft
           if ($LASTEXITCODE -ne 0) {

@@ -1,0 +1,25 @@
+FFmpeg 8.1.1 para Windows x64
+Copyright (c) 2000-2026 the FFmpeg developers
+
+Grabadora Windows ejecuta FFmpeg como programa independiente. El instalador
+obtiene la compilación Essentials sin modificar directamente de Gyan.dev
+en GitHub o del archivo local indicado por el usuario. Está disponible
+bajo la GNU General Public License, versión 3. El archivo LICENSE contiene
+la licencia completa. README.txt incluye los créditos, la configuración de
+compilación y las versiones de las bibliotecas que incluye el proveedor.
+
+Proyecto
+https://ffmpeg.org/
+
+Paquete original y referencia del código fuente
+https://github.com/GyanD/codexffmpeg/releases/tag/8.1.1
+
+SHA-256 de ffmpeg-8.1.1-essentials_build.7z
+23ad8969fbe701d44e6e7e2b97c5fae4a71224fc33a2560a9034e5110d029d15
+
+Código de FFmpeg en la revisión indicada por el proveedor
+https://github.com/FFmpeg/FFmpeg/archive/239f2c733de417201d7ad3b3b8b0d9b63285b2b1.zip
+
+Proyectos de los codificadores de video
+https://chromium.googlesource.com/webm/libvpx/
+https://code.videolan.org/videolan/x264

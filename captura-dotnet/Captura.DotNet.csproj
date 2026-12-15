@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" />
+    <InternalsVisibleTo Include="Prueba.Video" />
   </ItemGroup>
 </Project>

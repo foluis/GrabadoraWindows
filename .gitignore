@@ -22,6 +22,7 @@ mono_crash.*
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
+!/.github/releases/
 
 [Dd]ebug/x64/
 [Dd]ebugPublic/x64/
@@ -429,5 +430,7 @@ FodyWeavers.xsd
 grabaciones/
 *.wav
 *.flac
+*.mkv
+*.mp4
 /dist/
 /installer/.build/

@@ -11,9 +11,9 @@ internal sealed class RecorderWindow : Form
     public RecorderWindow(IServiceProvider services)
     {
         session = services.GetRequiredService<RecordingSession>();
+        session.Owner = this;
         Text = "Grabadora Windows";
-        ClientSize = new Size(760, 760);
-        MinimumSize = new Size(440, 560);
+        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
 
         var settings = services.GetRequiredService<RecordingSettings>();
@@ -38,6 +38,21 @@ internal sealed class RecorderWindow : Form
         view.RootComponents.Add<RecorderPanel>("#app");
         Controls.Add(view);
         Controls.Add(menu);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // Wait for the window handle so the scale belongs to the selected monitor.
+        var area = Screen.FromControl(this).WorkingArea;
+        var margin = LogicalToDeviceUnits(8);
+        area.Inflate(-margin, -margin);
+        var minimum = LogicalToDeviceUnits(new Size(440, 500));
+        MinimumSize = new Size(Math.Min(minimum.Width, area.Width), Math.Min(minimum.Height, area.Height));
+        var preferred = SizeFromClientSize(LogicalToDeviceUnits(new Size(840, 800)));
+        var width = Math.Min(preferred.Width, area.Width);
+        var height = Math.Min(preferred.Height, area.Height);
+        Bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) / 2, width, height);
     }
 
     protected override async void OnFormClosing(FormClosingEventArgs e)

@@ -37,7 +37,8 @@ public static class DualRecorder
 
     public static async Task<MeetingRecordingResult> RecordMeetingAsync(
         string outputDirectory, string microphoneId, string outputId, CancellationToken stopRecording,
-        RecordingFormat format = RecordingFormat.Flac)
+        RecordingFormat format = RecordingFormat.Flac, VideoTarget? target = null,
+        VideoFormat videoFormat = VideoFormat.Mkv, Action? onSaving = null, RecordingControl? control = null)
     {
         stopRecording.ThrowIfCancellationRequested();
         var timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
@@ -48,15 +49,37 @@ public static class DualRecorder
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
         Directory.CreateDirectory(outputDirectory);
+        var outputBase = Path.Combine(outputDirectory, $"reunion_{timestamp}");
+        using var video = target is null ? null : new ScreenVideo(outputDirectory, target, videoFormat);
         var staging = Directory.CreateTempSubdirectory("GrabadoraWindows-");
+        var keepTracks = false;
 
         try
         {
             var recording = await CaptureTracksAsync(staging.FullName, microphoneId, outputId, stopRecording,
-                alignPartialTracks: true).ConfigureAwait(false);
+                alignPartialTracks: true, video: video, control: control).ConfigureAwait(false);
+            onSaving?.Invoke();
             var hasAudio = recording.Microphone.SignalPackets > 0 || recording.Output.SignalPackets > 0;
-            if (recording.CaptureError is null || hasAudio)
-                recording = WriteMix(recording, Path.Combine(outputDirectory, $"reunion_{timestamp}{extension}"), uniqueName: true);
+            if (recording.CaptureError is null || hasAudio || video is { Error: null })
+                recording = WriteMix(recording, outputBase + extension, uniqueName: true);
+
+            if (video is not null && recording.MixPath is not null)
+                recording = await AddVideoAsync(recording, video, outputBase).ConfigureAwait(false);
+            else if (recording.MixError is not null)
+            {
+                keepTracks = true;
+                var recovery = video?.KeepForRecovery(outputBase);
+                var message = $"{recording.MixError} Las pistas de audio quedaron en {staging.FullName}.";
+                if (recovery is not null)
+                    message += $" Video sin audio en {recovery}.";
+                recording = recording with { MixError = message };
+            }
+            else if (video?.Error is { } reason)
+            {
+                var recovery = video.KeepForRecovery(outputBase);
+                var message = recovery is null ? reason : $"{reason} Video sin audio en {recovery}.";
+                recording = recording with { CaptureError = JoinErrors(recording.CaptureError, message) };
+            }
 
             return new MeetingRecordingResult(
                 recording.MixPath, recording.Duration,
@@ -65,10 +88,47 @@ public static class DualRecorder
         }
         finally
         {
-            File.Delete(Path.Combine(staging.FullName, "microfono.wav"));
-            File.Delete(Path.Combine(staging.FullName, "salida.wav"));
-            staging.Delete();
+            if (!keepTracks)
+            {
+                File.Delete(Path.Combine(staging.FullName, "microfono.wav"));
+                File.Delete(Path.Combine(staging.FullName, "salida.wav"));
+                staging.Delete();
+            }
         }
+    }
+
+    internal static async Task<RecordingResult> AddVideoAsync(RecordingResult recording, ScreenVideo video, string outputBase)
+    {
+        var audio = recording.MixPath!;
+        string finalPath;
+        try
+        {
+            if (video.Error is { } reason)
+                throw new IOException(reason);
+
+            finalPath = await video.MuxAsync(audio, outputBase, recording.Duration).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            var recovery = video.KeepForRecovery(outputBase);
+            var message = recovery is null
+                ? $"Se conservó solo el audio. {error.Message}"
+                : $"Se guardaron por separado el audio y el video. Video en {recovery}. {error.Message}";
+            return recording with { CaptureError = JoinErrors(recording.CaptureError, message) };
+        }
+
+        // Preserve the standalone mix until a complete file has been moved into place.
+        try { File.Delete(audio); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return recording with
+            {
+                MixPath = finalPath,
+                CaptureError = JoinErrors(recording.CaptureError, $"También se conservó el audio en {audio}.")
+            };
+        }
+        return recording with { MixPath = finalPath };
     }
 
     private static RecordingResult WriteMix(RecordingResult recording, string mixPath, bool uniqueName = false)
@@ -89,7 +149,7 @@ public static class DualRecorder
 
     private static async Task<RecordingResult> CaptureTracksAsync(
         string sessionDirectory, string microphoneId, string outputId, CancellationToken stopRecording,
-        bool alignPartialTracks = false)
+        bool alignPartialTracks = false, ScreenVideo? video = null, RecordingControl? control = null)
     {
         stopRecording.ThrowIfCancellationRequested();
 
@@ -99,62 +159,115 @@ public static class DualRecorder
 
         var micFormat = new WaveFormat(SampleRate, 16, 1);
         var outputFormat = new WaveFormat(SampleRate, 16, 2);
-        using var micRecorder = new WasapiRecorderBuilder().WithDevice(microphone).WithFormat(micFormat).Build();
-        using var outputRecorder = new WasapiRecorderBuilder().WithDevice(output).WithLoopbackCapture()
-            .WithFormat(outputFormat).Build();
-
         Directory.CreateDirectory(sessionDirectory);
         var micPath = Path.Combine(sessionDirectory, "microfono.wav");
         var outputPath = Path.Combine(sessionDirectory, "salida.wav");
-        var startedAt = Stopwatch.GetTimestamp();
-        using var micTrack = new WaveTrack(micPath, micFormat, startedAt);
-        using var outputTrack = new WaveTrack(outputPath, outputFormat, startedAt);
-        micRecorder.DataAvailable += micTrack.Write;
-        outputRecorder.DataAvailable += outputTrack.Write;
+        using var micTrack = new WaveTrack(micPath, micFormat, 0, syncToVideo: video is not null);
+        using var outputTrack = new WaveTrack(outputPath, outputFormat, 0, syncToVideo: video is not null);
 
-        var micStopped = ObserveStop(micRecorder);
-        var outputStopped = ObserveStop(outputRecorder);
-        var micStarted = false;
-        var outputStarted = false;
+        return await CaptureSegmentsAsync(micPath, micTrack, outputPath, outputTrack, control ?? new RecordingControl(),
+            stopRecording, video, alignPartialTracks,
+            () => new AudioSource(new WasapiRecorderBuilder().WithDevice(microphone).WithFormat(micFormat).Build(), micTrack),
+            () => new AudioSource(new WasapiRecorderBuilder().WithDevice(output).WithLoopbackCapture()
+                .WithFormat(outputFormat).Build(), outputTrack)).ConfigureAwait(false);
+    }
+
+    internal static async Task<RecordingResult> CaptureSegmentsAsync(
+        string micPath, WaveTrack micTrack, string outputPath, WaveTrack outputTrack,
+        RecordingControl control, CancellationToken stopRecording, ScreenVideo? video, bool alignPartialTracks,
+        Func<IAudioSource> openMic, Func<IAudioSource> openOutput)
+    {
         string? captureError = null;
         var duration = TimeSpan.Zero;
 
         try
         {
-            micRecorder.StartRecording();
-            micStarted = true;
-            outputRecorder.StartRecording();
-            outputStarted = true;
+            while (!stopRecording.IsCancellationRequested && duration < MaximumDuration)
+            {
+                bool pause;
+                using (var mic = openMic())
+                using (var output = openOutput())
+                {
+                    var startedAt = Stopwatch.GetTimestamp();
+                    micTrack.BeginSegment(startedAt);
+                    outputTrack.BeginSegment(startedAt);
+                    var startedMic = false;
+                    var startedOutput = false;
+                    try
+                    {
+                        mic.Start();
+                        startedMic = true;
+                        output.Start();
+                        startedOutput = true;
+                        video?.Start(startedAt);
+                        control.BeginSegment(startedAt);
 
-            using var timer = CancellationTokenSource.CreateLinkedTokenSource(stopRecording);
-            await Task.WhenAny(micStopped, outputStopped, Task.Delay(MaximumDuration, timer.Token))
-                .ConfigureAwait(false);
-            await timer.CancelAsync().ConfigureAwait(false);
+                        using var timer = CancellationTokenSource.CreateLinkedTokenSource(stopRecording);
+                        var remaining = MaximumDuration - duration - Stopwatch.GetElapsedTime(startedAt);
+                        var limit = Task.Delay(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, timer.Token);
+                        var request = control.ChangeRequested;
+                        var ended = await Task.WhenAny(mic.Stopped, output.Stopped, limit, request, video?.Completion ?? limit)
+                            .ConfigureAwait(false);
+                        pause = ended == request;
+                        if (ended == video?.Completion && !stopRecording.IsCancellationRequested &&
+                            duration + Stopwatch.GetElapsedTime(startedAt) < MaximumDuration - TimeSpan.FromSeconds(1))
+                            captureError = "Terminó la fuente de video antes de detener la grabación.";
+                        timer.Cancel();
+                    }
+                    catch (Exception error) when (error is not OutOfMemoryException)
+                    {
+                        var source = startedOutput ? "Video" : startedMic ? "Salida" : "Micrófono";
+                        captureError = $"{source}: {error.Message}";
+                        pause = false;
+                    }
+                    finally
+                    {
+                        var segmentDuration = Stopwatch.GetElapsedTime(startedAt);
+                        micTrack.EndSegment();
+                        outputTrack.EndSegment();
+                        var previous = duration;
+                        duration += segmentDuration;
+                        if (alignPartialTracks || (startedMic && startedOutput && captureError is null))
+                        {
+                            var frames = Math.Max(WaveTrack.Frames(duration), Math.Max(micTrack.TotalFrames, outputTrack.TotalFrames));
+                            duration = TimeSpan.FromSeconds((double)frames / SampleRate);
+                        }
+                        control.EndSegment(duration);
+                        var videoStop = video?.StopAsync(duration - previous);
+                        if (startedMic) mic.Stop();
+                        if (startedOutput) output.Stop();
+                        if (startedMic && await mic.Stopped.ConfigureAwait(false) is { } micError)
+                            captureError = JoinErrors(captureError, $"Micrófono: {micError.Message}");
+                        if (startedOutput && await output.Stopped.ConfigureAwait(false) is { } outputError)
+                            captureError = JoinErrors(captureError, $"Salida: {outputError.Message}");
+                        if (videoStop is not null)
+                            await videoStop.ConfigureAwait(false);
+                    }
+                }
+
+                if (alignPartialTracks || captureError is null)
+                {
+                    var frames = WaveTrack.Frames(duration);
+                    micTrack.PadTo(frames);
+                    outputTrack.PadTo(frames);
+                }
+
+                if (!pause || stopRecording.IsCancellationRequested || duration >= MaximumDuration ||
+                    captureError is not null || video?.Error is not null)
+                    break;
+
+                // No active device, encoder or duration timer while the user is paused.
+                await control.WaitForResumeAsync(stopRecording).ConfigureAwait(false);
+            }
         }
+        catch (OperationCanceledException) when (stopRecording.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            var source = micStarted ? "Salida" : "Micrófono";
-            captureError = $"{source}: {error.Message}";
+            captureError = JoinErrors(captureError, error.Message);
         }
         finally
         {
-            duration = Stopwatch.GetElapsedTime(startedAt);
-            micRecorder.StopRecording();
-            outputRecorder.StopRecording();
-
-            if (micStarted && await micStopped.ConfigureAwait(false) is { } micError)
-                captureError = JoinErrors(captureError, $"Micrófono: {micError.Message}");
-
-            if (outputStarted && await outputStopped.ConfigureAwait(false) is { } outputError)
-                captureError = JoinErrors(captureError, $"Salida: {outputError.Message}");
-        }
-
-        if (alignPartialTracks || (micStarted && outputStarted && captureError is null))
-        {
-            var frames = Math.Max(WaveTrack.Frames(duration), Math.Max(micTrack.TotalFrames, outputTrack.TotalFrames));
-            micTrack.PadTo(frames);
-            outputTrack.PadTo(frames);
-            duration = TimeSpan.FromSeconds((double)frames / SampleRate);
+            control.Finish();
         }
 
         return new RecordingResult(
@@ -163,11 +276,29 @@ public static class DualRecorder
             duration, captureError);
     }
 
-    private static Task<Exception?> ObserveStop(WasapiRecorder recorder)
+    internal interface IAudioSource : IDisposable
     {
-        var completion = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        recorder.RecordingStopped += (_, args) => completion.TrySetResult(args.Exception);
-        return completion.Task;
+        Task<Exception?> Stopped { get; }
+        void Start();
+        void Stop();
+    }
+
+    private sealed class AudioSource : IAudioSource
+    {
+        private readonly WasapiRecorder recorder;
+        private readonly TaskCompletionSource<Exception?> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public AudioSource(WasapiRecorder recorder, WaveTrack track)
+        {
+            this.recorder = recorder;
+            recorder.DataAvailable += track.Write;
+            recorder.RecordingStopped += (_, args) => stopped.TrySetResult(args.Exception);
+        }
+
+        public Task<Exception?> Stopped => stopped.Task;
+        public void Start() => recorder.StartRecording();
+        public void Stop() => recorder.StopRecording();
+        public void Dispose() => recorder.Dispose();
     }
 
     private static string JoinErrors(string? previous, string next) =>

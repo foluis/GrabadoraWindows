@@ -2,12 +2,32 @@
     <header class="banner">
         <div>
             <h1>Grabadora Windows</h1>
-            <p>Micrófono y audio del sistema</p>
+            <p>Micrófono y audio del sistema con video opcional</p>
         </div>
-        <span class="status @state.ToString().ToLowerInvariant()" role="status"><span class="status-dot"></span>@Status</span>
+        <span class="status @(IsPaused ? "paused" : state.ToString().ToLowerInvariant())" role="status"><span class="status-dot"></span>@Status</span>
     </header>
 
-    <section class="panel" aria-labelledby="devices-title">
+    <section class="panel" aria-label="Opciones de grabación">
+        <div class="panel-heading">
+            <h2 id="mode-title">Modo de grabación</h2>
+            <span class="format" aria-live="polite" title="Cambia el formato en Archivo → Configuración">@(IsBusy ? activeFormat : SelectedFormat)</span>
+        </div>
+        <div class="modes" role="radiogroup" aria-labelledby="mode-title">
+            @foreach (var option in Modes)
+            {
+                <label>
+                    <input type="radio" name="capture-mode" value="@option.Mode" checked="@(mode == option.Mode)"
+                           @onchange="() => mode = option.Mode" disabled="@IsBusy" />
+                    <span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="@option.Icon" />
+                        </svg>
+                        @option.Title
+                    </span>
+                </label>
+            }
+        </div>
         <div class="panel-heading">
             <h2 id="devices-title">Dispositivos de audio</h2>
             <button type="button" class="plain" @onclick="LoadDevices" disabled="@IsBusy">Actualizar</button>
@@ -42,11 +62,19 @@
         </div>
         <div class="actions">
             <button type="button" class="primary" @onclick="StartAsync" disabled="@(!CanStart)">
-                <span aria-hidden="true" class="record-mark"></span>Grabar
+                <span aria-hidden="true" class="record-mark"></span>@(mode == CaptureMode.Audio ? "Grabar" : "Grabar…")
+            </button>
+            <button type="button" class="secondary" @onclick="Session.TogglePauseAsync"
+                    disabled="@(state != RecordingState.Recording || Session.IsChangingPause)">
+                <span aria-hidden="true" class="@(IsPaused ? "resume-mark" : "pause-mark")"></span>@(IsPaused ? "Reanudar" : "Pausar")
             </button>
             <button type="button" class="stop" @onclick="StopAsync" disabled="@(state != RecordingState.Recording)">
                 <span aria-hidden="true" class="stop-mark"></span>Detener
             </button>
+            @if (state == RecordingState.Recording)
+            {
+                <span class="elapsed" aria-label="Tiempo grabado">@Session.Elapsed.ToString(@"hh\:mm\:ss")</span>
+            }
         </div>
     </section>
 

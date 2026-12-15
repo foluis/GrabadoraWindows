@@ -22,6 +22,8 @@ internal sealed class RecordingSettings
                 Folder = Path.GetFullPath(savedFolder);
             if (saved is not null && Enum.IsDefined(saved.Format))
                 Format = saved.Format;
+            if (saved is not null && Enum.IsDefined(saved.VideoFormat))
+                VideoFormat = saved.VideoFormat;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
         {
@@ -31,8 +33,10 @@ internal sealed class RecordingSettings
 
     public string Folder { get; private set; } = DefaultFolder;
     public RecordingFormat Format { get; private set; } = RecordingFormat.Flac;
+    public VideoFormat VideoFormat { get; private set; } = VideoFormat.Mkv;
+    public event Action? Changed;
 
-    public void Save(string folder, RecordingFormat format)
+    public void Save(string folder, RecordingFormat format, VideoFormat videoFormat)
     {
         folder = folder.Trim();
         if (!Path.IsPathFullyQualified(folder))
@@ -45,16 +49,18 @@ internal sealed class RecordingSettings
         var tempFile = Path.Combine(settingsDirectory, $".recording-settings-{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(tempFile, JsonSerializer.Serialize(new SavedSettings(fullPath, format)));
+            File.WriteAllText(tempFile, JsonSerializer.Serialize(new SavedSettings(fullPath, format, videoFormat)));
             File.Move(tempFile, settingsFile, overwrite: true);
             Folder = fullPath;
             Format = format;
+            VideoFormat = videoFormat;
         }
         finally
         {
             File.Delete(tempFile);
         }
+        Changed?.Invoke();
     }
 
-    private sealed record SavedSettings(string Folder, RecordingFormat Format);
+    private sealed record SavedSettings(string Folder, RecordingFormat Format, VideoFormat VideoFormat = VideoFormat.Mkv);
 }

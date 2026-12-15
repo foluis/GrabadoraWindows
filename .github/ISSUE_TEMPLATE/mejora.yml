@@ -1,0 +1,23 @@
+name: Sugerir una mejora
+description: Cuéntanos qué te gustaría hacer con Grabadora Windows y en qué situación te ayudaría.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Revisa si [ya existe una propuesta similar](https://github.com/foluis/GrabadoraWindows/issues?q=is%3Aissue+label%3Aenhancement). Si existe, puedes darle 👍 o añadir un comentario.
+        **Tu propuesta será pública.** Evita compartir grabaciones, datos personales o información de reuniones.
+  - type: textarea
+    id: necesidad
+    attributes:
+      label: ¿Qué quieres hacer?
+      placeholder: Durante una presentación quiero pausar la grabación sin cambiar de ventana.
+    validations:
+      required: true
+  - type: textarea
+    id: cambio
+    attributes:
+      label: ¿Qué cambio te ayudaría?
+      placeholder: Me gustaría poder elegir una combinación de teclas para pausar y reanudar.
+    validations:
+      required: true

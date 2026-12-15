@@ -1,0 +1,45 @@
+name: Reportar un error
+description: Describe qué falló durante la instalación, la grabación o la reproducción.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Este reporte será público.** Usa contenido de prueba. Evita adjuntar grabaciones, capturas de reuniones, rutas personales o datos de otras personas.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Grabadora Windows y de Windows
+      description: Si solo conoces una de las dos, indícala.
+      placeholder: Grabadora Windows 0.2.1, Windows 11 24H2
+  - type: dropdown
+    id: modo
+    attributes:
+      label: ¿Dónde ocurrió?
+      options:
+        - Instalación o actualización
+        - Solo audio
+        - Área
+        - Ventana
+        - Pantalla completa
+        - Reproducción
+        - Otro
+  - type: input
+    id: formato
+    attributes:
+      label: Formato y reproductor, si corresponde
+      placeholder: MKV en Media Player
+  - type: textarea
+    id: pasos
+    attributes:
+      label: ¿Qué pasos seguiste?
+      description: Enumera las acciones que nos permitirían repetir el problema.
+    validations:
+      required: true
+  - type: textarea
+    id: resultado
+    attributes:
+      label: ¿Qué ocurrió y qué esperabas que pasara?
+      description: Si apareció un mensaje de error, puedes copiarlo omitiendo datos privados.
+    validations:
+      required: true
