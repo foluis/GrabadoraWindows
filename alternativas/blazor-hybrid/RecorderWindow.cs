@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.Components.WebView.WindowsForms;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -26,6 +29,9 @@ internal sealed class RecorderWindow : Form
         };
         fileMenu.DropDownItems.Add(settingsItem);
         menu.Items.Add(fileMenu);
+        var helpMenu = new ToolStripMenuItem("A&yuda");
+        helpMenu.DropDownItems.Add("&Acerca de Grabadora Windows…", null, (_, _) => ShowAbout());
+        menu.Items.Add(helpMenu);
         MainMenuStrip = menu;
 
         var view = new BlazorWebView
@@ -37,6 +43,51 @@ internal sealed class RecorderWindow : Form
         view.RootComponents.Add<RecorderPanel>("#app");
         Controls.Add(view);
         Controls.Add(menu);
+    }
+
+    private void ShowAbout()
+    {
+        const string readmeUrl = "https://github.com/foluis/GrabadoraWindows#readme";
+        var version = Application.ProductVersion.Split('+')[0];
+        var details = $"Versión {version}\n\n<a href=\"{readmeUrl}\">Ver el README en GitHub</a>";
+        using var icon = new TaskDialogIcon(Icon ?? SystemIcons.Application);
+        var copy = new TaskDialogButton("&Copiar enlace", allowCloseDialog: false);
+        var close = new TaskDialogButton("Cerrar");
+        var page = new TaskDialogPage
+        {
+            Caption = "Acerca de Grabadora Windows",
+            Heading = "Grabadora Windows",
+            Icon = icon,
+            Text = details,
+            EnableLinks = true,
+            AllowCancel = true,
+            Buttons = { copy, close },
+            DefaultButton = close,
+        };
+        page.LinkClicked += (_, _) =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(readmeUrl) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Win32Exception)
+            {
+                page.Text = $"{details}\n\nNo se pudo abrir el navegador. Copia el enlace y ábrelo manualmente.";
+            }
+        };
+        copy.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(readmeUrl);
+                page.Text = $"{details}\n\nEnlace copiado.";
+            }
+            catch (ExternalException)
+            {
+                page.Text = $"{details}\n\nNo se pudo copiar el enlace. Inténtalo de nuevo.";
+            }
+        };
+        TaskDialog.ShowDialog(this, page);
     }
 
     protected override void OnLoad(EventArgs e)

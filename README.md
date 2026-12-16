@@ -6,6 +6,8 @@ Graba el micrófono y el sonido del equipo en un solo archivo. Puedes añadir vi
 
 ### Sugerencias y errores
 
+Abre **Ayuda → Acerca de Grabadora Windows** para consultar la versión instalada. Pulsa **Ver el README en GitHub** para abrir esta guía o **Copiar enlace** para compartirla.
+
 ¿Qué te gustaría cambiar? Inicia sesión en GitHub para [sugerir una mejora](https://github.com/foluis/GrabadoraWindows/issues/new?template=mejora.yml) o [reportar un error](https://github.com/foluis/GrabadoraWindows/issues/new?template=error.yml). Los formularios están en español.
 
 Si [alguien ya lo propuso](https://github.com/foluis/GrabadoraWindows/issues), puedes reaccionar con 👍 o comentar cómo te ayudaría. Los reportes son públicos. Usa ejemplos de prueba y evita compartir grabaciones, capturas de reuniones o datos personales.

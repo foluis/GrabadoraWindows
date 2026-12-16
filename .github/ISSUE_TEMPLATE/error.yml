@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: Versión de Grabadora Windows y de Windows
-      description: Si solo conoces una de las dos, indícala.
-      placeholder: Grabadora Windows 0.2.2, Windows 11 24H2
+      description: Desde la versión 0.2.3 puedes consultar la versión de la app en Ayuda → Acerca de Grabadora Windows. Si solo conoces una de las dos versiones, indícala.
+      placeholder: Grabadora Windows 0.2.3, Windows 11 24H2
   - type: dropdown
     id: modo
     attributes:
