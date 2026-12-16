@@ -48,7 +48,8 @@ internal static class AudioPauseChecks
                     await Task.Delay(120);
                     pausedTime += wall.Elapsed - pauseStart;
                     var frames = WaveTrack.Frames(active);
-                    if (!control.IsPaused || control.IsChangingPause || control.Elapsed != active ||
+                    if (!control.IsPaused || control.IsChangingPause || control.CaptureEnded.IsCompleted ||
+                        control.Elapsed != active ||
                         sources.Any(source => !source.Disposed || !source.Stopped.IsCompleted) ||
                         mic.SignalPackets != segment || output.SignalPackets != segment ||
                         mic.TotalFrames != frames || output.TotalFrames != frames)
@@ -73,6 +74,65 @@ internal static class AudioPauseChecks
         if (mixed.SampleCount != WaveTrack.Frames(control.Elapsed) || new FileInfo(flac).Length == 0)
             throw new InvalidDataException("La mezcla de los tres tramos de audio no es válida.");
         Console.WriteLine("Audio · tres tramos · dos reanudaciones · detención en pausa · WAV y FLAC");
+        await CheckSaveQueueAsync(folder, timeout);
+    }
+
+    private static async Task CheckSaveQueueAsync(string folder, TimeSpan timeout)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sources = new List<TestSource>();
+        var saves = new List<Task<string>>();
+        var target = Path.Combine(folder, "cola.wav");
+
+        async Task<string> RecordAsync(int index, RecordingControl control, Task previous)
+        {
+            var micPath = Path.Combine(folder, $"cola-{index}-mic.wav");
+            var outputPath = Path.Combine(folder, $"cola-{index}-salida.wav");
+            using var stop = new CancellationTokenSource();
+            using (var mic = new WaveTrack(micPath, new WaveFormat(48000, 16, 1), 0))
+            using (var output = new WaveTrack(outputPath, new WaveFormat(48000, 16, 2), 0))
+            {
+                var microphone = new TestSource(mic, 1);
+                var speakers = new TestSource(output, 2);
+                sources.AddRange([microphone, speakers]);
+                var capture = DualRecorder.CaptureSegmentsAsync(micPath, mic, outputPath, output, control,
+                    stop.Token, null, true, () => microphone, () => speakers, previous);
+                stop.Cancel();
+                var result = await capture;
+                if (!previous.IsCompleted || result.CaptureError is not null ||
+                    result.Microphone.SignalPackets != 1 || result.Output.SignalPackets != 1)
+                    throw new InvalidDataException(result.CaptureError ?? $"Falló la captura en cola {index}.");
+            }
+
+            var path = MeetingMix.Write(micPath, outputPath, target, uniqueName: true);
+            using var mixed = new WaveFileReader(path);
+            if (mixed.SampleCount != WaveTrack.Frames(control.Elapsed))
+                throw new InvalidDataException($"Duración incorrecta en la mezcla {index}.");
+            return path;
+        }
+
+        string[] files;
+        try
+        {
+            for (var i = 1; i <= 2; i++)
+            {
+                var control = new RecordingControl();
+                saves.Add(RecordAsync(i, control, i == 1 ? gate.Task : saves[0]));
+                await control.CaptureEnded.WaitAsync(timeout);
+                if (sources.Count != 2 * i || sources.Any(s => !s.Disposed || !s.Stopped.IsCompleted) ||
+                    saves.Any(save => save.IsCompleted))
+                    throw new InvalidDataException($"La captura {i} no liberó sus dispositivos antes del guardado.");
+            }
+        }
+        finally
+        {
+            // A failed earlier save must not cancel either recording waiting behind it.
+            gate.SetException(new IOException("Fallo simulado de un guardado anterior."));
+            files = await Task.WhenAll(saves).WaitAsync(timeout);
+        }
+        if (files[0] != target || files[1] != Path.Combine(folder, "cola_2.wav"))
+            throw new InvalidDataException("Se perdió el orden de guardado o se sobrescribió un archivo.");
+        Console.WriteLine("Cola · dos capturas consecutivas · dispositivos liberados · guardados en orden");
     }
 
     internal sealed class TestSource(WaveTrack track, int channels) : DualRecorder.IAudioSource

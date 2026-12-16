@@ -103,6 +103,7 @@ internal sealed class TestWindow : Form
         var micPath = Path.Combine(folder, format + "-microfono.wav");
         var outputPath = Path.Combine(folder, format + "-salida.wav");
         var control = new RecordingControl();
+        var previousSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         RecordingResult recording;
         var active = new Stopwatch();
@@ -115,7 +116,7 @@ internal sealed class TestWindow : Form
             active.Start();
             var capture = DualRecorder.CaptureSegmentsAsync(micPath, mic, outputPath, speakers, control,
                 stop.Token, video, true, () => new AudioPauseChecks.TestSource(mic, 1),
-                () => new AudioPauseChecks.TestSource(speakers, 2));
+                () => new AudioPauseChecks.TestSource(speakers, 2), previousSave.Task);
             try
             {
                 await Task.Delay(Duration / 2);
@@ -139,7 +140,17 @@ internal sealed class TestWindow : Form
             {
                 active.Stop();
                 stop.Cancel();
-                recording = await capture;
+                try
+                {
+                    await control.CaptureEnded.WaitAsync(TimeSpan.FromSeconds(15));
+                    if (!video.Completion.IsCompleted || capture.IsCompleted)
+                        throw new InvalidDataException("El video debe detenerse antes de esperar el guardado anterior.");
+                }
+                finally
+                {
+                    previousSave.SetResult();
+                    recording = await capture;
+                }
             }
         }
 

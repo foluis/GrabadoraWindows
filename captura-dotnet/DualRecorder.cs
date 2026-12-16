@@ -38,7 +38,8 @@ public static class DualRecorder
     public static async Task<MeetingRecordingResult> RecordMeetingAsync(
         string outputDirectory, string microphoneId, string outputId, CancellationToken stopRecording,
         RecordingFormat format = RecordingFormat.Flac, VideoTarget? target = null,
-        VideoFormat videoFormat = VideoFormat.Mkv, Action? onSaving = null, RecordingControl? control = null)
+        VideoFormat videoFormat = VideoFormat.Mkv, Action? onSaving = null, RecordingControl? control = null,
+        Task? previousSave = null)
     {
         stopRecording.ThrowIfCancellationRequested();
         var timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
@@ -53,11 +54,22 @@ public static class DualRecorder
         using var video = target is null ? null : new ScreenVideo(outputDirectory, target, videoFormat);
         var staging = Directory.CreateTempSubdirectory("GrabadoraWindows-");
         var keepTracks = false;
+        control ??= new RecordingControl();
+
+        string PreserveTracks(string message)
+        {
+            keepTracks = true;
+            var recovery = video?.KeepForRecovery(outputBase);
+            message += $" Revisa las pistas de audio en {staging.FullName}.";
+            if (recovery is not null)
+                message += $" Video sin audio en {recovery}.";
+            return message;
+        }
 
         try
         {
             var recording = await CaptureTracksAsync(staging.FullName, microphoneId, outputId, stopRecording,
-                alignPartialTracks: true, video: video, control: control).ConfigureAwait(false);
+                alignPartialTracks: true, video: video, control: control, previousSave: previousSave).ConfigureAwait(false);
             onSaving?.Invoke();
             var hasAudio = recording.Microphone.SignalPackets > 0 || recording.Output.SignalPackets > 0;
             if (recording.CaptureError is null || hasAudio || video is { Error: null })
@@ -65,15 +77,8 @@ public static class DualRecorder
 
             if (video is not null && recording.MixPath is not null)
                 recording = await AddVideoAsync(recording, video, outputBase).ConfigureAwait(false);
-            else if (recording.MixError is not null)
-            {
-                keepTracks = true;
-                var recovery = video?.KeepForRecovery(outputBase);
-                var message = $"{recording.MixError} Las pistas de audio quedaron en {staging.FullName}.";
-                if (recovery is not null)
-                    message += $" Video sin audio en {recovery}.";
-                recording = recording with { MixError = message };
-            }
+            else if (recording.MixError is { } mixError)
+                recording = recording with { MixError = PreserveTracks(mixError) };
             else if (video?.Error is { } reason)
             {
                 var recovery = video.KeepForRecovery(outputBase);
@@ -85,6 +90,13 @@ public static class DualRecorder
                 recording.MixPath, recording.Duration,
                 recording.Microphone.SignalPackets == 0 || recording.Output.SignalPackets == 0,
                 recording.CaptureError, recording.MixError);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException &&
+            control.CaptureEnded.IsCompleted && control.Elapsed > TimeSpan.Zero)
+        {
+            // A buffered WAV can fail to flush after the UI has already started
+            // the next capture (for example when the volume runs out of space).
+            return new MeetingRecordingResult(null, control.Elapsed, false, null, PreserveTracks(error.Message));
         }
         finally
         {
@@ -149,7 +161,8 @@ public static class DualRecorder
 
     private static async Task<RecordingResult> CaptureTracksAsync(
         string sessionDirectory, string microphoneId, string outputId, CancellationToken stopRecording,
-        bool alignPartialTracks = false, ScreenVideo? video = null, RecordingControl? control = null)
+        bool alignPartialTracks = false, ScreenVideo? video = null, RecordingControl? control = null,
+        Task? previousSave = null)
     {
         stopRecording.ThrowIfCancellationRequested();
 
@@ -169,13 +182,13 @@ public static class DualRecorder
             stopRecording, video, alignPartialTracks,
             () => new AudioSource(new WasapiRecorderBuilder().WithDevice(microphone).WithFormat(micFormat).Build(), micTrack),
             () => new AudioSource(new WasapiRecorderBuilder().WithDevice(output).WithLoopbackCapture()
-                .WithFormat(outputFormat).Build(), outputTrack)).ConfigureAwait(false);
+                .WithFormat(outputFormat).Build(), outputTrack), previousSave).ConfigureAwait(false);
     }
 
     internal static async Task<RecordingResult> CaptureSegmentsAsync(
         string micPath, WaveTrack micTrack, string outputPath, WaveTrack outputTrack,
         RecordingControl control, CancellationToken stopRecording, ScreenVideo? video, bool alignPartialTracks,
-        Func<IAudioSource> openMic, Func<IAudioSource> openOutput)
+        Func<IAudioSource> openMic, Func<IAudioSource> openOutput, Task? previousSave = null)
     {
         string? captureError = null;
         var duration = TimeSpan.Zero;
@@ -245,17 +258,11 @@ public static class DualRecorder
                     }
                 }
 
-                if (alignPartialTracks || captureError is null)
-                {
-                    var frames = WaveTrack.Frames(duration);
-                    micTrack.PadTo(frames);
-                    outputTrack.PadTo(frames);
-                }
-
                 if (!pause || stopRecording.IsCancellationRequested || duration >= MaximumDuration ||
                     captureError is not null || video?.Error is not null)
                     break;
 
+                AlignTracks();
                 // No active device, encoder or duration timer while the user is paused.
                 await control.WaitForResumeAsync(stopRecording).ConfigureAwait(false);
             }
@@ -270,10 +277,31 @@ public static class DualRecorder
             control.Finish();
         }
 
+        // Padding a long silence, mixing and muxing belong to the save, not the
+        // capture. Never cancel a save with the stop token or propagate a prior
+        // recording's failure into this one. Its owner reports that error.
+        await (previousSave ?? Task.CompletedTask).ConfigureAwait(
+            ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.SuppressThrowing);
+        if (alignPartialTracks || captureError is null)
+        {
+            try { AlignTracks(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                captureError = JoinErrors(captureError, error.Message);
+            }
+        }
+
         return new RecordingResult(
             new CapturedTrack(micPath, micTrack.SignalPackets),
             new CapturedTrack(outputPath, outputTrack.SignalPackets),
             duration, captureError);
+
+        void AlignTracks()
+        {
+            var frames = WaveTrack.Frames(duration);
+            micTrack.PadTo(frames);
+            outputTrack.PadTo(frames);
+        }
     }
 
     internal interface IAudioSource : IDisposable

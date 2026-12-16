@@ -54,7 +54,7 @@ h2 { font-size: 1.05rem; letter-spacing: -.012em; }
 .status.recording { background: #763448; border-color: #dc8b9d; color: #fff; }
 .status.recording .status-dot { background: #ffb6c6; }
 .status.paused { background: #604919; border-color: #f7c960; color: white; }
-.status.paused .status-dot, .status.saving .status-dot { background: #ffd788; }
+.status.paused .status-dot { background: #ffd788; }
 
 .panel {
     background: #fff;
@@ -148,6 +148,30 @@ select:disabled { opacity: .65; }
 .pause-mark { width: 9px; height: 11px; border-inline: 3px solid; }
 .resume-mark { border-block: 6px solid transparent; border-left: 10px solid; }
 .stop-mark { border-radius: 2px; }
+
+.processing {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border-top: 1px solid #d8e1eb;
+    margin-top: 14px;
+    padding-top: 12px;
+    color: #174c75;
+    font-size: .88rem;
+    white-space: nowrap;
+}
+.processing-name { flex: 1; color: #354f63; overflow: hidden; text-overflow: ellipsis; }
+.spinner {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    border-radius: 50%;
+    border: 2px solid #bad0e2;
+    border-top-color: #174c75;
+    animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 .result { display: grid; gap: 10px; min-width: 0; }
 .filename { display: flex; align-items: center; gap: 8px; color: #506175; }

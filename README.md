@@ -29,7 +29,10 @@ Para actualizar, cierra la grabadora y ejecuta el instalador nuevo con la misma 
 3. Al grabar video, la ventana principal se minimiza. Puedes mover la barra arrastrando el contador. Si quieres elegir el nombre, restaura la app desde la barra de tareas. Evita colocarla dentro de la zona grabada.
 4. Mientras grabas puedes sustituir el nombre sugerido, por ejemplo `Grabacion_2026-12-14_14-30`. La app añade la extensión correspondiente.
 5. Para interrumpir el audio o el video, pulsa **Pausar** y espera a que aparezca **En pausa**. La app detiene las fuentes de audio, la captura de pantalla y el contador. Pulsa **Reanudar** para continuar en el mismo archivo. En video también puedes usar la barra flotante. Conserva la ventana o el monitor elegido mientras dure la pausa.
-6. Pulsa **Detener** en la barra flotante o en la ventana principal, incluso si estás en pausa. Espera a que termine el guardado y pulsa **Abrir carpeta** para localizar el archivo.
+6. Pulsa **Detener** en la barra flotante o en la ventana principal, incluso si estás en pausa. En cuanto se liberen los dispositivos podrás volver a pulsar **Grabar**. El indicador **Procesando** muestra el archivo que se está guardando y cuántos quedan en espera.
+7. Cuando aparezca el nombre definitivo, pulsa **Abrir carpeta** junto a ese archivo. El Explorador de Windows se abrirá con la grabación seleccionada.
+
+Las grabaciones se procesan en segundo plano, en el orden en que se detuvieron. Cada una conserva su nombre, formato y carpeta. Si cierras la app, se detiene la captura activa y la ventana espera a que terminen todos los guardados antes de cerrarse.
 
 | Modo de video | Selección | Qué se guarda |
 | --- | --- | --- |
@@ -75,7 +78,7 @@ Con `ffmpeg` y `ffprobe` en el PATH, ejecuta la prueba desde una sesión gráfic
 dotnet run --project prueba-video -c Release
 ```
 
-La prueba captura solo una ventana propia de 641 × 361 píxeles y mezcla dos tonos sintéticos. Comprueba la detención durante la pausa, las reanudaciones, el tiempo activo, el color antes y después de la pausa en cada pista, la integridad del audio de MKV y la recuperación ante un error de guardado. No usa el micrófono ni captura la salida de Windows.
+La prueba captura solo una ventana propia de 641 × 361 píxeles y mezcla dos tonos sintéticos. Comprueba la detención durante la pausa, las reanudaciones, el tiempo activo, el color antes y después de la pausa en cada pista, la integridad del audio de MKV y la recuperación ante un error de guardado. También verifica que los dispositivos se liberen mientras hay un guardado pendiente y que dos grabaciones con el mismo nombre se conserven en orden. No usa el micrófono ni captura la salida de Windows.
 
 ## Consola de diagnóstico de audio
 

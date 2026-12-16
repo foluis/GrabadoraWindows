@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Captura.DotNet;
 using Microsoft.AspNetCore.Components;
 
@@ -24,25 +23,26 @@ public partial class RecorderPanel : IDisposable
     private IReadOnlyList<AudioDevice> outputs = [];
     private string microphoneId = "";
     private string outputId = "";
-    private string? mixPath;
-    private string? message;
     private string? error;
-    private RecordingState state;
+    private bool choosing;
 
-    private bool IsBusy => state is RecordingState.Recording or RecordingState.Saving;
-    private bool IsPaused => state == RecordingState.Recording && Session.IsPaused;
+    private bool IsBusy => Session.IsCapturing || Session.IsClosing || choosing;
+    private bool CanStop => Session.IsCapturing && !Session.IsStopping && !Session.IsClosing;
     private bool CanStart => !IsBusy && microphoneId.Length > 0 && outputId.Length > 0;
+    private string StatusClass => !CanStop ? "" : Session.IsPaused ? "paused" : "recording";
 
     private string SelectedFormat => mode == CaptureMode.Audio
         ? Settings.Format == RecordingFormat.Wav ? "WAV" : "FLAC sin pérdida"
         : Settings.VideoFormat == VideoFormat.Mp4 ? "MP4 · 30 FPS" : "MKV sin pérdida · 15 FPS";
 
-    private string Status => state switch
+    private string Status => Session switch
     {
-        RecordingState.Recording when Session.IsChangingPause => IsPaused ? "Reanudando…" : "Pausando…",
-        RecordingState.Recording when IsPaused => "En pausa",
-        RecordingState.Recording => "Grabando",
-        RecordingState.Saving => "Guardando",
+        { IsClosing: true } => "Guardando antes de cerrar…",
+        { IsStopping: true } => "Deteniendo…",
+        { IsChangingPause: true } => Session.IsPaused ? "Reanudando…" : "Pausando…",
+        { IsPaused: true } => "En pausa",
+        { IsCapturing: true } => "Grabando",
+        _ when choosing => "Seleccionando…",
         _ => CanStart ? "Listo para grabar" : "Sin dispositivos",
     };
 
@@ -50,8 +50,7 @@ public partial class RecorderPanel : IDisposable
     {
         clock.Tick += (_, _) => Refresh();
         Settings.Changed += Refresh;
-        Session.PauseChanged += OnPauseChanged;
-        Session.Saving += OnSaving;
+        Session.Changed += OnSessionChanged;
         LoadDevices();
     }
 
@@ -59,27 +58,16 @@ public partial class RecorderPanel : IDisposable
     {
         clock.Dispose();
         Settings.Changed -= Refresh;
-        Session.PauseChanged -= OnPauseChanged;
-        Session.Saving -= OnSaving;
+        Session.Changed -= OnSessionChanged;
     }
 
     private void Refresh() => _ = InvokeAsync(StateHasChanged);
 
-    private void OnPauseChanged()
+    private void OnSessionChanged()
     {
-        clock.Enabled = state == RecordingState.Recording && !Session.IsPaused;
+        clock.Enabled = CanStop && !Session.IsPaused;
         Refresh();
     }
-
-    private void OnSaving() => _ = InvokeAsync(() =>
-    {
-        if (state == RecordingState.Recording)
-        {
-            clock.Stop();
-            state = RecordingState.Saving;
-            StateHasChanged();
-        }
-    });
 
     private void LoadDevices()
     {
@@ -114,70 +102,33 @@ public partial class RecorderPanel : IDisposable
         try
         {
             // Leave WebView2's input callback before entering a native modal picker.
-            if (mode != CaptureMode.Audio)
+            choosing = mode != CaptureMode.Audio;
+            if (choosing)
                 await Task.Yield();
-            var recording = Session.Start(microphoneId, outputId, mode);
-            if (recording is null)
-                return;
-
-            error = message = mixPath = null;
             activeFormat = SelectedFormat;
-            state = RecordingState.Recording;
-            clock.Start();
-            StateHasChanged();
-            var result = await recording;
-            mixPath = result.MixPath;
-
-            if (result.MixError is { } mixError)
-                error = $"No se pudo guardar la grabación. {mixError} {result.CaptureError}".TrimEnd();
-            else if (result.CaptureError is { } captureError)
-                error = result.MixPath is null ? $"La captura se interrumpió. {captureError}" : $"Grabación parcial. {captureError}";
-            else if (result.HasSilentTrack)
-                message = "Windows reportó silencio en una o ambas pistas. Revisa los dispositivos y escucha el archivo.";
+            if (Session.Start(microphoneId, outputId, mode))
+                error = null;
         }
         catch (Exception exception)
         {
-            error = $"No se pudo completar la grabación. {exception.Message}";
+            error = $"No se pudo iniciar la grabación. {exception.Message}";
         }
         finally
         {
-            clock.Stop();
-            state = RecordingState.Ready;
+            choosing = false;
         }
     }
 
-    private async Task StopAsync()
+    private void OpenFolder(string filePath)
     {
-        if (state != RecordingState.Recording)
-            return;
-
-        clock.Stop();
-        state = RecordingState.Saving;
-        await Session.StopAsync();
-    }
-
-    private void OpenFolder()
-    {
-        if (mixPath is null)
-            return;
-
         error = null;
-        var path = Path.GetDirectoryName(mixPath);
         try
         {
-            if (!Directory.Exists(path))
-            {
-                error = "Ya no se encuentra la carpeta en su ubicación original.";
-                return;
-            }
-
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            RecordingExplorer.ShowInFolder(filePath);
         }
         catch (Exception exception)
         {
             error = $"Windows no pudo abrir la carpeta. {exception.Message}";
         }
     }
-
-    private enum RecordingState { Ready, Recording, Saving }
 }

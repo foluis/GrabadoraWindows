@@ -7,6 +7,7 @@ namespace Captura.DotNet;
 public sealed class RecordingControl
 {
     private readonly object gate = new();
+    private readonly TaskCompletionSource captureEnded = NewSignal();
     private TaskCompletionSource request = NewSignal();
     private TaskCompletionSource? pending;
     private bool finished;
@@ -17,6 +18,8 @@ public sealed class RecordingControl
     private static TaskCompletionSource NewSignal() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // Audio devices and the screen encoder are free. Saving may still be in progress.
+    public Task CaptureEnded => captureEnded.Task;
     public bool IsPaused { get { lock (gate) return paused; } }
     public bool IsChangingPause { get { lock (gate) return pending is not null; } }
     public TimeSpan Elapsed
@@ -89,6 +92,7 @@ public sealed class RecordingControl
             activeSince = null;
             pending?.TrySetResult();
             pending = null;
+            captureEnded.TrySetResult();
         }
     }
 }

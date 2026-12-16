@@ -6,22 +6,28 @@ internal sealed class RecordingSession(RecordingSettings settings)
 {
     private CancellationTokenSource? stop;
     private RecordingControl? control;
+    private readonly List<RecordingSave> saves = [];
+
+    public Form Owner { private get; set; } = null!;
+    public bool IsCapturing => stop is not null;
+    public bool IsStopping => stop?.IsCancellationRequested == true;
+    public bool IsClosing { get; private set; }
     public bool IsPaused => control?.IsPaused == true;
     public bool IsChangingPause => control?.IsChangingPause == true;
     public TimeSpan Elapsed => control?.Elapsed ?? TimeSpan.Zero;
-    public event Action? PauseChanged;
-    public Form Owner { private get; set; } = null!;
-    public event Action? Saving;
-    public Task<MeetingRecordingResult>? ActiveRecording { get; private set; }
     public RecordingName Name { get; private set; } = new();
     public string Extension { get; private set; } = "";
-    public string? NameWarning { get; private set; }
+    public IReadOnlyList<RecordingSave> Saves => saves;
+    public Task Completion { get; private set; } = Task.CompletedTask;
+    public event Action? Changed;
 
-    public Task<MeetingRecordingResult>? Start(string microphoneId, string outputId, CaptureMode mode)
+    public bool Start(string microphoneId, string outputId, CaptureMode mode)
     {
-        if (ActiveRecording is { IsCompleted: false })
-            throw new InvalidOperationException("Ya hay una grabación en curso.");
+        if (IsClosing || IsCapturing)
+            return false;
 
+        // The modal video picker pumps UI messages. Keep any result that arrives while it is open.
+        var startNewBatch = Completion.IsCompleted;
         var previousState = Owner.WindowState;
         VideoTarget? target = null;
         if (mode != CaptureMode.Audio)
@@ -32,7 +38,7 @@ internal sealed class RecordingSession(RecordingSettings settings)
                     Owner.WindowState = FormWindowState.Minimized;
                 target = VideoPicker.Pick(Owner, mode);
                 if (target is null)
-                    return null;
+                    return false;
                 Owner.WindowState = FormWindowState.Minimized;
             }
             finally
@@ -42,46 +48,57 @@ internal sealed class RecordingSession(RecordingSettings settings)
             }
         }
 
+        // Keep the results of overlapping recordings together until the next batch.
+        if (startNewBatch)
+            saves.Clear();
         Name = new RecordingName();
-        NameWarning = null;
         Extension = target is null
             ? settings.Format == RecordingFormat.Wav ? ".wav" : ".flac"
             : settings.VideoFormat == VideoFormat.Mp4 ? ".mp4" : ".mkv";
         stop = new CancellationTokenSource();
         control = new RecordingControl();
-        ActiveRecording = RecordAsync(microphoneId, outputId, stop, target, previousState, control);
-        return ActiveRecording;
+        var previous = Completion;
+        var recording = RecordAsync(microphoneId, outputId, target, previousState, stop, control, previous);
+        // A failed start can finish before the preceding save. Closing must wait for both.
+        Completion = previous.IsCompleted ? recording : Task.WhenAll(previous, recording);
+        Changed?.Invoke();
+        return true;
     }
 
-    public Task StopAsync() => stop?.CancelAsync() ?? Task.CompletedTask;
+    public Task StopAsync()
+    {
+        if (stop is not { IsCancellationRequested: false } cancellation)
+            return Task.CompletedTask;
+
+        var stopped = cancellation.CancelAsync();
+        Changed?.Invoke();
+        return stopped;
+    }
+
+    public async Task FinishAsync()
+    {
+        IsClosing = true;
+        Changed?.Invoke();
+        await StopAsync();
+        await Completion;
+    }
 
     public async Task TogglePauseAsync()
     {
-        if (control is not { } current || current.IsChangingPause || stop is not { IsCancellationRequested: false })
+        if (control is not { } current || current.IsChangingPause || IsStopping || IsClosing)
             return;
         var change = current.TogglePauseAsync();
-        PauseChanged?.Invoke();
+        Changed?.Invoke();
         await change;
         if (control == current)
-            PauseChanged?.Invoke();
+            Changed?.Invoke();
     }
 
-    private async Task<MeetingRecordingResult> RecordAsync(
-        string microphoneId, string outputId, CancellationTokenSource cancellation,
-        VideoTarget? target, FormWindowState previousState, RecordingControl current)
+    private async Task RecordAsync(string microphoneId, string outputId, VideoTarget? target,
+        FormWindowState previousState, CancellationTokenSource cancellation, RecordingControl current, Task previous)
     {
         RecordingBar? bar = null;
-        void ShowSaving()
-        {
-            if (stop != cancellation)
-                return;
-            bar?.Dispose();
-            bar = null;
-            if (target is not null && Owner.WindowState == FormWindowState.Minimized)
-                Owner.WindowState = previousState;
-            Saving?.Invoke();
-        }
-
+        Task<MeetingRecordingResult> recording;
         try
         {
             if (target is not null)
@@ -89,27 +106,16 @@ internal sealed class RecordingSession(RecordingSettings settings)
                 bar = new RecordingBar(this);
                 bar.Show();
             }
-            var result = await DualRecorder.RecordMeetingAsync(settings.Folder, microphoneId, outputId,
-                cancellation.Token, settings.Format, target, settings.VideoFormat,
-                onSaving: () => Owner.BeginInvoke(ShowSaving), control: current);
-            if (result.MixPath is not { } path)
-                return result;
 
-            // Keep the completed mix even if Windows rejects the requested name.
-            if (Name.ValidationError is { } validation)
-            {
-                NameWarning = $"{validation} Se usó el nombre predeterminado.";
-                Name.Text = Name.DefaultName;
-            }
-            try
-            {
-                path = Name.Rename(path);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                NameWarning = $"Se guardó la grabación con el nombre original. {error.Message}";
-            }
-            return result with { MixPath = path };
+            recording = DualRecorder.RecordMeetingAsync(settings.Folder, microphoneId, outputId,
+                cancellation.Token, settings.Format, target, settings.VideoFormat, control: current, previousSave: previous);
+
+            // A device or encoder can fail to start before CaptureEnded is signalled.
+            await Task.WhenAny(current.CaptureEnded, recording);
+        }
+        catch (Exception error)
+        {
+            recording = Task.FromException<MeetingRecordingResult>(error);
         }
         finally
         {
@@ -120,5 +126,13 @@ internal sealed class RecordingSession(RecordingSettings settings)
             control = null;
             cancellation.Dispose();
         }
+
+        // The UI owns the list. A completion updates only its own row, even if
+        // another capture is now running with a different format, name or folder.
+        var save = new RecordingSave(Name, Extension);
+        saves.Add(save);
+        Changed?.Invoke();
+        await save.FinishAsync(recording);
+        Changed?.Invoke();
     }
 }

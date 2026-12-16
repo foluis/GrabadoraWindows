@@ -6,7 +6,6 @@ namespace Grabadora.BlazorHybrid;
 internal sealed class RecorderWindow : Form
 {
     private readonly RecordingSession session;
-    private bool closingAfterRecording;
 
     public RecorderWindow(IServiceProvider services)
     {
@@ -58,21 +57,23 @@ internal sealed class RecorderWindow : Form
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
-        if (e.Cancel || session.ActiveRecording is not { IsCompleted: false } pending)
+        if (e.Cancel || session.Completion.IsCompleted)
             return;
 
         e.Cancel = true;
-        if (closingAfterRecording)
+        if (session.IsClosing)
             return;
 
-        closingAfterRecording = true;
-        Text = "Grabadora Windows — Guardando…";
+        Text = "Grabadora Windows — Finalizando grabaciones…";
+        var finished = session.Saves.Where(save => !save.IsProcessing).ToHashSet();
         try
         {
-            await session.StopAsync();
-            var result = await pending;
-            if ((result.CaptureError ?? result.MixError) is { } error)
-                ShowSaveError(error);
+            await session.FinishAsync();
+            var errors = session.Saves.Where(save => !finished.Contains(save) && save.Error is not null)
+                .Select(save => $"{save.FileName} — {save.Error}");
+            var message = string.Join(Environment.NewLine, errors);
+            if (message.Length > 0)
+                ShowSaveError(message);
         }
         catch (Exception error)
         {

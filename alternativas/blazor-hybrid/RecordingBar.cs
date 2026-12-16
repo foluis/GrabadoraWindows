@@ -49,8 +49,7 @@ internal sealed class RecordingBar : Form
         Controls.AddRange([time, pauseButton, stopButton]);
         ResumeLayout();
         clock.Tick += (_, _) => UpdateTime();
-        session.PauseChanged += UpdatePause;
-        session.Saving += ShowSaving;
+        session.Changed += UpdatePause;
 
         Point dragOrigin = default;
         time.MouseDown += (_, e) => dragOrigin = new Point(time.Left + e.X, time.Top + e.Y);
@@ -90,6 +89,14 @@ internal sealed class RecordingBar : Form
         if (!stopButton.Enabled)
             return;
 
+        if (session.IsStopping || session.IsClosing)
+        {
+            pauseButton.Enabled = stopButton.Enabled = false;
+            clock.Stop();
+            time.Text = "Deteniendo…";
+            return;
+        }
+
         pauseButton.Enabled = !session.IsChangingPause;
         pauseButton.Text = session.IsPaused ? "▶  Reanudar" : "Ⅱ  Pausar";
         time.ForeColor = session.IsPaused ? Color.FromArgb(255, 215, 136) : Color.White;
@@ -105,19 +112,11 @@ internal sealed class RecordingBar : Form
         time.Text = $@"●  {status}   {session.Elapsed:hh\:mm\:ss}";
     }
 
-    private void ShowSaving()
-    {
-        pauseButton.Enabled = stopButton.Enabled = false;
-        clock.Stop();
-        time.Text = "Guardando…";
-    }
-
     private async Task StopOnceAsync()
     {
         if (!stopButton.Enabled)
             return;
 
-        ShowSaving();
         await session.StopAsync();
     }
 
@@ -135,8 +134,7 @@ internal sealed class RecordingBar : Form
     {
         if (disposing)
         {
-            session.PauseChanged -= UpdatePause;
-            session.Saving -= ShowSaving;
+            session.Changed -= UpdatePause;
             clock.Dispose();
         }
         base.Dispose(disposing);

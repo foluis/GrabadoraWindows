@@ -4,13 +4,13 @@
             <h1>Grabadora Windows</h1>
             <p>Micrófono y audio del sistema con video opcional</p>
         </div>
-        <span class="status @(IsPaused ? "paused" : state.ToString().ToLowerInvariant())" role="status"><span class="status-dot"></span>@Status</span>
+        <span class="status @StatusClass" role="status"><span class="status-dot"></span>@Status</span>
     </header>
 
     <section class="panel" aria-label="Opciones de grabación">
         <div class="panel-heading">
             <h2 id="mode-title">Modo de grabación</h2>
-            <span class="format" aria-live="polite" title="Cambia el formato en Archivo → Configuración">@(IsBusy ? activeFormat : SelectedFormat)</span>
+            <span class="format" aria-live="polite" title="Cambia el formato en Archivo → Configuración">@(Session.IsCapturing ? activeFormat : SelectedFormat)</span>
         </div>
         <div class="modes" role="radiogroup" aria-labelledby="mode-title">
             @foreach (var option in Modes)
@@ -65,51 +65,71 @@
                 <span aria-hidden="true" class="record-mark"></span>@(mode == CaptureMode.Audio ? "Grabar" : "Grabar…")
             </button>
             <button type="button" class="secondary" @onclick="Session.TogglePauseAsync"
-                    disabled="@(state != RecordingState.Recording || Session.IsChangingPause)">
-                <span aria-hidden="true" class="@(IsPaused ? "resume-mark" : "pause-mark")"></span>@(IsPaused ? "Reanudar" : "Pausar")
+                    disabled="@(!CanStop || Session.IsChangingPause)">
+                <span aria-hidden="true" class="@(Session.IsPaused ? "resume-mark" : "pause-mark")"></span>@(Session.IsPaused ? "Reanudar" : "Pausar")
             </button>
-            <button type="button" class="stop" @onclick="StopAsync" disabled="@(state != RecordingState.Recording)">
+            <button type="button" class="stop" @onclick="Session.StopAsync" disabled="@(!CanStop)">
                 <span aria-hidden="true" class="stop-mark"></span>Detener
             </button>
-            @if (state == RecordingState.Recording)
+            @if (Session.IsCapturing)
             {
                 <span class="elapsed" aria-label="Tiempo grabado">@Session.Elapsed.ToString(@"hh\:mm\:ss")</span>
             }
         </div>
+        @if (Session.Saves.FirstOrDefault(save => save.IsProcessing) is { } current)
+        {
+            var waiting = Session.Saves.Count(save => save.IsProcessing) - 1;
+            <div class="processing" role="status">
+                <span class="spinner" aria-hidden="true"></span>
+                <strong>Procesando</strong>
+                <span class="processing-name" title="@current.FileName">@current.FileName</span>
+                @if (waiting > 0)
+                {
+                    <span>@waiting en espera</span>
+                }
+            </div>
+        }
     </section>
 
-    @if (IsBusy)
+    @if (Session.IsCapturing)
     {
-        <section class="panel result" aria-labelledby="name-label">
+        var name = Session.Name;
+        <section @key="name" class="panel result" aria-labelledby="name-label">
             <label id="name-label" for="recording-name">Nombre de la grabación</label>
             <div class="filename">
                 <input id="recording-name" type="text" autocomplete="off" spellcheck="false"
-                       @bind="Session.Name.Text" @bind:event="oninput" placeholder="@Session.Name.DefaultName"
-                       disabled="@(state == RecordingState.Saving)" />
+                       @bind="name.Text" @bind:event="oninput" placeholder="@name.DefaultName"
+                       disabled="@(!CanStop)" />
                 <span>@Session.Extension</span>
             </div>
-            @if (Session.Name.ValidationError is { } validation)
+            @if (name.ValidationError is { } validation)
             {
                 <p class="notice error" role="alert">@validation</p>
             }
         </section>
     }
-    else if (mixPath is not null)
+    @foreach (var save in Session.Saves.Reverse().Where(item => !item.IsProcessing))
     {
-        <section class="panel saved-file" aria-label="Grabación guardada">
-            <p role="status">@Path.GetFileName(mixPath)</p>
-            <button type="button" class="secondary" @onclick="OpenFolder">Abrir carpeta</button>
+        <section class="panel result" @key="save" aria-label="Resultado de la grabación">
+            <div class="saved-file">
+                <p role="status">@save.FileName</p>
+                @if (save.FilePath is { } filePath)
+                {
+                    <button type="button" class="secondary" @onclick="() => OpenFolder(filePath)"
+                            title="Seleccionar @save.FileName en el Explorador">Abrir carpeta</button>
+                }
+            </div>
+            @if (save.Warning is { } warning)
+            {
+                <p class="notice" role="status">@warning</p>
+            }
+            @if (save.Error is { } failure)
+            {
+                <p class="notice error" role="alert">@failure</p>
+            }
         </section>
-        @if (Session.NameWarning is { } warning)
-        {
-            <p class="notice" role="status">@warning</p>
-        }
     }
 
-    @if (message is not null)
-    {
-        <p class="notice" role="status">@message</p>
-    }
     @if (error is not null)
     {
         <p class="notice error" role="alert">@error</p>
